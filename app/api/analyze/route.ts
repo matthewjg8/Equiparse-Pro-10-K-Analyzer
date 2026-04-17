@@ -3,12 +3,30 @@ import { NextRequest, NextResponse } from "next/server";
 import { METRICS } from "@/lib/constants";
 import { fmtVal } from "@/lib/utils";
 import type { FinancialRecord } from "@/lib/types";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
 
 const client = new Anthropic();
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
+  const { allowed, remaining, resetAt } = checkRateLimit(ip);
+  if (!allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded. Max 20 requests per hour." },
+      {
+        status: 429,
+        headers: {
+          "X-RateLimit-Limit": "20",
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": String(Math.ceil(resetAt / 1000)),
+          "Retry-After": String(Math.ceil((resetAt - Date.now()) / 1000)),
+        },
+      }
+    );
+  }
+
   try {
     const { record, industry } = (await request.json()) as {
       record: FinancialRecord;
@@ -43,7 +61,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         ? response.content[0].text
         : "Unable to generate analysis.";
 
-    return NextResponse.json({ text });
+    return NextResponse.json(
+      { text },
+      {
+        headers: {
+          "X-RateLimit-Limit": "20",
+          "X-RateLimit-Remaining": String(remaining),
+          "X-RateLimit-Reset": String(Math.ceil(resetAt / 1000)),
+        },
+      }
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Analysis failed";
     return NextResponse.json({ error: message }, { status: 500 });
