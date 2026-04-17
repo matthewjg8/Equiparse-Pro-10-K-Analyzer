@@ -1,6 +1,59 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, type CSSProperties } from "react";
 
 const API_KEY = process.env.NEXT_PUBLIC_ANTHROPIC_API_KEY ?? "";
+
+type MetricDef = { label: string; cat: string; unit: string; desc: string; green: number; yellow: number; hib: boolean };
+type ScoreItem = { key: string; label: string; val: number; def: MetricDef };
+type ScoreData = { score: number; status: string; grade: string; warnings: ScoreItem[]; strengths: ScoreItem[] };
+interface FinancialRecord {
+  [key: string]: unknown;
+  company_name?: string;
+  industry?: string;
+  ticker?: string;
+  fiscal_year?: string;
+  id?: string;
+  created_at?: string;
+  total_assets?: number | null;
+  total_liabilities?: number | null;
+  total_equity?: number | null;
+  current_assets?: number | null;
+  current_liabilities?: number | null;
+  net_income?: number | null;
+  revenue?: number | null;
+  operating_income?: number | null;
+  long_term_debt?: number | null;
+  cash_and_equivalents?: number | null;
+  cogs?: number | null;
+  interest_expense?: number | null;
+  accounts_receivable?: number | null;
+  inventory?: number | null;
+  shares_outstanding?: number | null;
+  current_ratio?: number | null;
+  quick_ratio?: number | null;
+  cash_ratio?: number | null;
+  debt_to_equity?: number | null;
+  debt_to_assets?: number | null;
+  interest_coverage?: number | null;
+  equity_multiplier?: number | null;
+  net_profit_margin?: number | null;
+  gross_margin?: number | null;
+  operating_margin?: number | null;
+  return_on_equity?: number | null;
+  return_on_assets?: number | null;
+  return_on_capital?: number | null;
+  asset_turnover?: number | null;
+  receivables_turn?: number | null;
+  inventory_turn?: number | null;
+  eps?: number | null;
+  _score?: number;
+  _status?: string;
+  _grade?: string;
+  _warnings?: ScoreItem[];
+  _strengths?: ScoreItem[];
+}
+declare global {
+  interface Window { _equiparseData?: string; }
+}
 
 const P = {
   // Backgrounds — light whites/grays
@@ -72,13 +125,13 @@ const METRICS = {
 
 const CATS = ["Liquidity","Leverage","Profitability","Efficiency","Valuation"];
 
-function statusColor(val, def) {
+function statusColor(val: number | null | undefined, def: MetricDef): string {
   if (val == null) return P.dim;
   const ok  = def.hib ? val >= def.green  : val <= def.green;
   const mid = def.hib ? val >= def.yellow : val <= def.yellow;
   return ok ? C_OK : mid ? C_MID : C_WARN;
 }
-function statusBg(val, def) {
+function statusBg(val: number | null | undefined, def: MetricDef): { bg: string; border: string; text: string } {
   if (val == null) return { bg: "transparent", border: P.border, text: P.dim };
   const ok  = def.hib ? val >= def.green  : val <= def.green;
   const mid = def.hib ? val >= def.yellow : val <= def.yellow;
@@ -87,10 +140,12 @@ function statusBg(val, def) {
              : { bg: P.warnBg, border: P.warnBorder, text: C_WARN };
 }
 
-function sd(a,b){return(a==null||b==null||b===0)?null:a/b;}
+function sd(a: number | null | undefined, b: number | null | undefined): number | null {
+  return (a==null||b==null||b===0)?null:a/b;
+}
 
-function computeAll(r){
-  const m={...r};
+function computeAll(r: FinancialRecord): FinancialRecord {
+  const m: FinancialRecord={...r};
   m.current_ratio     = sd(r.current_assets, r.current_liabilities);
   m.quick_ratio       = sd((r.current_assets||0)-(r.inventory||0), r.current_liabilities);
   m.cash_ratio        = sd(r.cash_and_equivalents, r.current_liabilities);
@@ -111,11 +166,12 @@ function computeAll(r){
   return m;
 }
 
-function score(m, industry){
-  const bench = BENCHMARKS[industry] || {};
-  let total=0, maxPts=0, warnings=[], strengths=[];
+function score(m: FinancialRecord, industry: string): ScoreData {
+  const bench = (BENCHMARKS[industry as keyof typeof BENCHMARKS] ?? {}) as Record<string, number>;
+  let total=0, maxPts=0, warnings: ScoreItem[]=[], strengths: ScoreItem[]=[];
   Object.entries(METRICS).forEach(([key,def])=>{
-    const val=m[key]; if(val==null) return;
+    const val = m[key] as number | null | undefined;
+    if(val==null) return;
     maxPts+=20;
     const ok  = def.hib ? val>=def.green : val<=def.green;
     const mid = def.hib ? val>=def.yellow: val<=def.yellow;
@@ -133,20 +189,20 @@ function score(m, industry){
   };
 }
 
-function load(){try{const s=window._equiparseData;return s?JSON.parse(s):[];}catch{return [];}}
-function save(r){window._equiparseData=JSON.stringify(r);}
+function load(): FinancialRecord[] {try{const s=window._equiparseData;return s?JSON.parse(s):[];}catch{return [];}}
+function save(r: FinancialRecord[]): void {window._equiparseData=JSON.stringify(r);}
 
-function fmtVal(val,unit){
+function fmtVal(val: number | null | undefined, unit: string): string {
   if(val==null) return "—";
   if(unit==="%") return `${(val*100).toFixed(1)}%`;
   if(unit==="$") return `$${val.toFixed(2)}`;
   return val.toFixed(2)+"x";
 }
 
-function exportCSV(rec){
+function exportCSV(rec: FinancialRecord): void {
   const rows=[["Metric","Value","Category","Unit"]];
   Object.entries(METRICS).forEach(([k,d])=>{
-    if(rec[k]!=null) rows.push([d.label, fmtVal(rec[k],d.unit), d.cat, d.unit]);
+    if(rec[k]!=null) rows.push([d.label, fmtVal(rec[k] as number, d.unit), d.cat, d.unit]);
   });
   const csv=rows.map(r=>r.join(",")).join("\n");
   const a=document.createElement("a");
@@ -155,7 +211,7 @@ function exportCSV(rec){
   a.click();
 }
 
-function Spark({val, def}){
+function Spark({val, def}: {val: number | null | undefined; def: MetricDef}){
   const pts=[0.2,0.45,0.3,0.6,0.5,0.75,val!=null?(def.hib?Math.min(val/(def.green||1),1.2):Math.max(1.2-val/(def.green||1),0)):0.5];
   const W=60,H=20;
   const color=statusColor(val,def);
@@ -167,7 +223,7 @@ function Spark({val, def}){
   );
 }
 
-function Gauge({pct, grade}){
+function Gauge({pct, grade}: {pct: number; grade: string}){
   const r=54,cx=64,cy=64,stroke=10;
   const circ=Math.PI*r;
   const filled=circ*(pct/100);
@@ -183,7 +239,7 @@ function Gauge({pct, grade}){
   );
 }
 
-function Ring({val, max=100, color=C_OK, size=44, stroke=5}){
+function Ring({val, max=100, color=C_OK, size=44, stroke=5}: {val: number; max?: number; color?: string; size?: number; stroke?: number}){
   const r=(size-stroke*2)/2, circ=2*Math.PI*r;
   const filled=circ*(val/max);
   return(
@@ -196,7 +252,7 @@ function Ring({val, max=100, color=C_OK, size=44, stroke=5}){
   );
 }
 
-function MCard({k, val, def, bench, compact}){
+function MCard({k, val, def, bench, compact}: {k: string; val: number | null | undefined; def: MetricDef; bench: number | null | undefined; compact: boolean}){
   const color = statusColor(val, def);
   const st = statusBg(val, def);
   const ok  = val==null?null: def.hib?(val>=def.green):(val<=def.green);
@@ -237,7 +293,7 @@ function MCard({k, val, def, bench, compact}){
   );
 }
 
-function AIInsight({record, industry}){
+function AIInsight({record, industry}: {record: FinancialRecord; industry: string}){
   const [text,setText]=useState("");
   const [loading,setLoading]=useState(false);
   const [done,setDone]=useState(false);
@@ -245,7 +301,7 @@ function AIInsight({record, industry}){
   async function generate(){
     setLoading(true); setText(""); setDone(false);
     const snap=Object.entries(METRICS).filter(([k])=>record[k]!=null)
-      .map(([k,d])=>`${d.label}: ${fmtVal(record[k],d.unit)}`).join(", ");
+      .map(([k,d])=>`${d.label}: ${fmtVal(record[k] as number, d.unit)}`).join(", ");
     const res=await fetch("https://api.anthropic.com/v1/messages",{
       method:"POST",
       headers:{"Content-Type":"application/json","x-api-key":API_KEY,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
@@ -274,14 +330,14 @@ function AIInsight({record, industry}){
         <span style={{color:P.muted,fontSize:13,marginLeft:8}}>Claude is reading the financials…</span>
       </div>}
       {text&&<p style={{color:P.textSub,fontSize:13,lineHeight:1.8,margin:0,whiteSpace:"pre-line"}}>{text}</p>}
-      {!text&&!loading&&<p style={{color:P.muted,fontSize:13,fontStyle:"italic"}}>Click "Generate Report" for a Claude-powered professional analysis of this company's financial position.</p>}
+      {!text&&!loading&&<p style={{color:P.muted,fontSize:13,fontStyle:"italic"}}>Click "Generate Report" for a Claude-powered professional analysis of this company&apos;s financial position.</p>}
     </div>
   );
 }
 
-function DuPont({m}){
+function DuPont({m}: {m: FinancialRecord}){
   const npm=m.net_profit_margin,at=m.asset_turnover,em=m.equity_multiplier,roe=m.return_on_equity;
-  const box=(label,val,color=C_OK)=>(
+  const box=(label: string, val: number | null | undefined, color: string = C_OK)=>(
     <div style={{background:P.card2,border:`1px solid ${P.border}`,borderRadius:10,padding:"12px 16px",textAlign:"center",minWidth:100}}>
       <p style={{fontSize:10,color:P.muted,margin:0,textTransform:"uppercase"}}>{label}</p>
       <p style={{fontSize:20,fontWeight:700,color,margin:"4px 0 0"}}>{val!=null?`${(val*100).toFixed(1)}%`:"—"}</p>
@@ -306,21 +362,21 @@ function DuPont({m}){
   );
 }
 
-function RadarChart({m, industry}){
-  const bench=BENCHMARKS[industry]||{};
+function RadarChart({m, industry}: {m: FinancialRecord; industry: string}){
+  const bench = (BENCHMARKS[industry as keyof typeof BENCHMARKS] ?? {}) as Record<string, number>;
   const axes=[
-    {k:"current_ratio",  label:"Liquidity",   max:3},
-    {k:"return_on_equity",label:"ROE",        max:0.3},
-    {k:"net_profit_margin",label:"Margin",    max:0.3},
-    {k:"debt_to_equity", label:"Low Debt",    max:3, inv:true},
-    {k:"asset_turnover", label:"Efficiency",  max:2},
-    {k:"operating_margin",label:"Op. Margin", max:0.3},
+    {k:"current_ratio",  label:"Liquidity",   max:3,   inv:false},
+    {k:"return_on_equity",label:"ROE",        max:0.3, inv:false},
+    {k:"net_profit_margin",label:"Margin",    max:0.3, inv:false},
+    {k:"debt_to_equity", label:"Low Debt",    max:3,   inv:true},
+    {k:"asset_turnover", label:"Efficiency",  max:2,   inv:false},
+    {k:"operating_margin",label:"Op. Margin", max:0.3, inv:false},
   ];
   const cx=120,cy=120,R=90,n=axes.length;
-  const angle=(i)=>(Math.PI*2*i/n)-Math.PI/2;
-  const norm=(k,v,max,inv)=>{const val=v!=null?Math.min(Math.max(v,0),max)/max:0;return inv?1-val:val;};
-  const pt=(i,r)=>[cx+R*r*Math.cos(angle(i)),cy+R*r*Math.sin(angle(i))];
-  const compPts=axes.map((a,i)=>pt(i,norm(a.k,m[a.k],a.max,a.inv)));
+  const angle=(i: number): number=>(Math.PI*2*i/n)-Math.PI/2;
+  const norm=(_k: string, v: number | null | undefined, max: number, inv: boolean): number=>{const val=v!=null?Math.min(Math.max(v,0),max)/max:0;return inv?1-val:val;};
+  const pt=(i: number, r: number): [number, number]=>[cx+R*r*Math.cos(angle(i)),cy+R*r*Math.sin(angle(i))];
+  const compPts=axes.map((a,i)=>pt(i,norm(a.k,m[a.k] as number | null | undefined,a.max,a.inv)));
   const benchPts=axes.map((a,i)=>pt(i,norm(a.k,bench[a.k],a.max,a.inv)));
   return(
     <div style={{background:P.card,border:`1px solid ${P.border}`,borderRadius:14,padding:24,boxShadow:"0 1px 4px rgba(0,0,0,0.05)"}}>
@@ -349,11 +405,12 @@ function RadarChart({m, industry}){
           </div>
           <div style={{marginTop:12,display:"flex",flexDirection:"column",gap:4}}>
             {axes.map(a=>{
-              const v=m[a.k],b=bench[a.k];
+              const v = m[a.k] as number | null | undefined;
+              const b=bench[a.k];
               const better=v!=null&&b!=null&&(a.inv?v<b:v>b);
               return <div key={a.k} style={{fontSize:11,color:P.muted,display:"flex",justifyContent:"space-between"}}>
                 <span>{a.label}</span>
-                <span style={{color:v==null?P.dim:better?C_OK:C_WARN,fontWeight:600}}>{fmtVal(v,METRICS[a.k]?.unit||"x")}</span>
+                <span style={{color:v==null?P.dim:better?C_OK:C_WARN,fontWeight:600}}>{fmtVal(v,METRICS[a.k as keyof typeof METRICS]?.unit||"x")}</span>
               </div>;
             })}
           </div>
@@ -363,7 +420,7 @@ function RadarChart({m, industry}){
   );
 }
 
-function Waterfall({m}){
+function Waterfall({m}: {m: FinancialRecord}){
   if(!m.revenue) return null;
   const rev=m.revenue,cogs=m.cogs||0,opex=(m.operating_income!=null?rev-cogs-m.operating_income:0);
   const items=[
@@ -382,7 +439,7 @@ function Waterfall({m}){
         {items.map((item,i)=>{
           const x=pad+i*(bw+8);
           const barH=Math.abs(item.val)/maxV*(H-10);
-          const y=item.total?H-barH:H-(item.cumStart+Math.max(item.val,0))/maxV*(H-10);
+          const y=(item as {total?: boolean}).total?H-barH:H-(item.cumStart+Math.max(item.val,0))/maxV*(H-10);
           return(
             <g key={i}>
               <rect x={x} y={y} width={bw} height={barH} fill={item.color} fillOpacity="0.8" rx="3"/>
@@ -399,7 +456,7 @@ function Waterfall({m}){
   );
 }
 
-function ZScore({m}){
+function ZScore({m}: {m: FinancialRecord}){
   if(!m.total_assets||!m.revenue) return null;
   const wc=(m.current_assets||0)-(m.current_liabilities||0);
   const re=m.total_equity||0,ebit=m.operating_income||0,ta=m.total_assets;
@@ -461,21 +518,21 @@ const ALL_FIELDS=[
   {k:"shares_outstanding",label:"Shares Outstanding"},
 ];
 
-function Form({initial, onSave, onCancel}){
+function Form({initial, onSave, onCancel}: {initial?: FinancialRecord; onSave: (computed: FinancialRecord, scoreData: ScoreData) => void; onCancel: () => void}){
   const [company,setCompany]=useState(initial?.company_name||"");
   const [industry,setIndustry]=useState(initial?.industry||"Technology");
   const [ticker,setTicker]=useState(initial?.ticker||"");
   const [year,setYear]=useState(initial?.fiscal_year||new Date().getFullYear().toString());
-  const [file,setFile]=useState(null);
+  const [file,setFile]=useState<File | null>(null);
   const [step,setStep]=useState("idle");
   const [error,setError]=useState("");
   const [drag,setDrag]=useState(false);
   const [tab,setTab]=useState("upload");
-  const [raw,setRaw]=useState(initial||{});
+  const [raw,setRaw]=useState<FinancialRecord>(initial??{});
   const editing=!!initial;
 
-  const hf=f=>{if(!f)return;if(!f.name.endsWith(".pdf")&&!f.name.endsWith(".csv")){setError("PDF or CSV only.");return;}setFile(f);setError("");};
-  const drop=useCallback(e=>{e.preventDefault();setDrag(false);hf(e.dataTransfer.files[0]);},[]);
+  const hf=(f: File | null | undefined)=>{if(!f)return;if(!f.name.endsWith(".pdf")&&!f.name.endsWith(".csv")){setError("PDF or CSV only.");return;}setFile(f);setError("");};
+  const drop=useCallback((e: React.DragEvent<HTMLDivElement>)=>{e.preventDefault();setDrag(false);hf(e.dataTransfer.files[0]);},[]);
 
   async function run(){
     if(tab==="manual"){
@@ -485,13 +542,13 @@ function Form({initial, onSave, onCancel}){
     if(!file||!company)return;
     setError("");setStep("reading");
     try{
-      let metrics;
+      let metrics: FinancialRecord;
       if(file.name.endsWith(".csv")){
         const t=await file.text();setStep("extracting");
         const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json","x-api-key":API_KEY,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
           body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:1200,messages:[{role:"user",content:`Extract financial data from this CSV as JSON only. No markdown. Include any of these keys if found (numbers, no formatting): total_assets, total_liabilities, total_equity, current_assets, current_liabilities, net_income, revenue, operating_income, long_term_debt, cash_and_equivalents, cogs, interest_expense, accounts_receivable, inventory, shares_outstanding\n\nCSV:\n${t.slice(0,8000)}`}]})});
         const d=await res.json();if(!res.ok)throw new Error(d.error?.message);
-        metrics=JSON.parse(d.content.find(b=>b.type==="text").text.replace(/```json|```/g,"").trim());
+        metrics=JSON.parse(d.content.find((b: {type: string}) =>b.type==="text").text.replace(/```json|```/g,"").trim());
       }else{
         const ab=await file.arrayBuffer();const bytes=new Uint8Array(ab);let bin="";
         for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
@@ -502,16 +559,16 @@ function Form({initial, onSave, onCancel}){
             {type:"text",text:"Extract all financial data from this 10-K filing as JSON only. No markdown. Extract as many of these as you can find (plain numbers, in original units): total_assets, total_liabilities, total_equity, current_assets, current_liabilities, net_income, revenue, operating_income, long_term_debt, cash_and_equivalents, cogs, interest_expense, accounts_receivable, inventory, shares_outstanding"}
           ]}]})});
         const d=await res.json();if(!res.ok)throw new Error(d.error?.message);
-        metrics=JSON.parse(d.content.find(b=>b.type==="text").text.replace(/```json|```/g,"").trim());
+        metrics=JSON.parse(d.content.find((b: {type: string})=>b.type==="text").text.replace(/```json|```/g,"").trim());
       }
       const full={...metrics,company_name:company,industry,ticker,fiscal_year:year,id:initial?.id||crypto.randomUUID(),created_at:initial?.created_at||new Date().toISOString()};
       const computed=computeAll(full);
       onSave(computed,score(computed,industry));
-    }catch(e){setError(e.message);setStep("error");}
+    }catch(e){setError(e instanceof Error ? e.message : String(e));setStep("error");}
   }
 
   const busy=step==="reading"||step==="extracting";
-  const inp={width:"100%",background:P.card,border:`1.5px solid ${P.border}`,borderRadius:9,padding:"9px 12px",fontSize:13,color:P.text,outline:"none",boxSizing:"border-box",fontFamily:"inherit"};
+  const inp: CSSProperties = {width:"100%",background:P.card,border:`1.5px solid ${P.border}`,borderRadius:9,padding:"9px 12px",fontSize:13,color:P.text,outline:"none",boxSizing:"border-box",fontFamily:"inherit"};
 
   return(
     <div>
@@ -545,9 +602,9 @@ function Form({initial, onSave, onCancel}){
 
         {tab==="upload"&&(
           <div onDragOver={e=>{e.preventDefault();setDrag(true);}} onDragLeave={()=>setDrag(false)} onDrop={drop}
-            onClick={()=>document.getElementById("fi2").click()}
+            onClick={()=>document.getElementById("fi2")?.click()}
             style={{border:`2px dashed ${drag||file?P.midGreen:P.borderStrong}`,borderRadius:12,padding:"32px 20px",textAlign:"center",cursor:"pointer",background:file?P.accentLight:"transparent",transition:"all 0.2s"}}>
-            <input id="fi2" type="file" accept=".pdf,.csv" style={{display:"none"}} onChange={e=>hf(e.target.files[0])}/>
+            <input id="fi2" type="file" accept=".pdf,.csv" style={{display:"none"}} onChange={e=>hf(e.target.files?.[0])}/>
             {file?<><p style={{color:P.midGreen,fontWeight:700,fontSize:14,margin:0}}>📄 {file.name}</p><p style={{color:P.muted,fontSize:12,margin:"4px 0 0"}}>Click to replace</p></>
               :<><p style={{color:P.text,fontWeight:600,fontSize:15,margin:0}}>Drop 10-K PDF or CSV here</p>
                 <p style={{color:P.muted,fontSize:12,margin:"6px 0 0"}}>Claude will extract all financial data automatically</p></>}
@@ -559,9 +616,9 @@ function Form({initial, onSave, onCancel}){
             {ALL_FIELDS.map(f=>(
               <div key={f.k}>
                 <label style={{fontSize:10,color:P.muted,display:"block",marginBottom:3}}>{f.label}</label>
-                <input type="number" value={raw[f.k]??""} placeholder="0"
+                <input type="number" value={(raw[f.k] as number | null | undefined)??""} placeholder="0"
                   style={{...inp,padding:"7px 10px"}}
-                  onChange={e=>setRaw(p=>({...p,[f.k]:e.target.value===""?null:parseFloat(e.target.value)}))}/>
+                  onChange={e=>setRaw((p: FinancialRecord)=>({...p,[f.k]:e.target.value===""?null:parseFloat(e.target.value)}))}/>
               </div>
             ))}
           </div>
@@ -578,10 +635,10 @@ function Form({initial, onSave, onCancel}){
   );
 }
 
-function List({records,onNew,onView,onDelete,onCompare}){
-  const [sel,setSel]=useState([]);
-  const toggle=(id)=>setSel(s=>s.includes(id)?s.filter(x=>x!==id):[...s,id].slice(-2));
-  const sorted=[...records].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+function List({records,onNew,onView,onDelete,onCompare}: {records: FinancialRecord[]; onNew: () => void; onView: (r: FinancialRecord) => void; onDelete: (id: string) => void; onCompare: (ids: string[]) => void}){
+  const [sel,setSel]=useState<string[]>([]);
+  const toggle=(id: string)=>setSel((s: string[])=>s.includes(id)?s.filter(x=>x!==id):[...s,id].slice(-2));
+  const sorted=[...records].sort((a,b)=>new Date(b.created_at as string).getTime()-new Date(a.created_at as string).getTime());
 
   return(
     <div>
@@ -611,12 +668,12 @@ function List({records,onNew,onView,onDelete,onCompare}){
             const sc=r._score||0;
             const gr=r._grade||"—";
             const color=st==="Healthy"?C_OK:st==="Moderate"?C_MID:C_WARN;
-            const isSel=sel.includes(r.id);
+            const isSel=sel.includes(r.id as string);
             return(
-              <div key={r.id} onClick={()=>onView(r)}
+              <div key={r.id as string} onClick={()=>onView(r)}
                 style={{background:isSel?P.accentLight:P.card,border:`1px solid ${isSel?P.midGreen:P.border}`,borderRadius:12,padding:"16px 20px",cursor:"pointer",transition:"all 0.15s",boxShadow:"0 1px 3px rgba(0,0,0,0.04)"}}>
                 <div style={{display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
-                  <input type="checkbox" checked={isSel} onChange={e=>{e.stopPropagation();toggle(r.id);}} onClick={e=>e.stopPropagation()} style={{width:16,height:16,accentColor:P.midGreen}}/>
+                  <input type="checkbox" checked={isSel} onChange={e=>{e.stopPropagation();toggle(r.id as string);}} onClick={e=>e.stopPropagation()} style={{width:16,height:16,accentColor:P.midGreen}}/>
                   <Ring val={sc} color={color} size={40} stroke={4}/>
                   <div style={{flex:1,minWidth:120}}>
                     <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -628,13 +685,13 @@ function List({records,onNew,onView,onDelete,onCompare}){
                       <span style={{fontSize:11,color:P.muted}}>{r.industry}</span>
                       <span style={{fontSize:11,color:P.muted}}>Score: {sc}/100</span>
                       <span style={{fontSize:11,color:P.muted}}>Grade: {gr}</span>
-                      <span style={{fontSize:11,color:P.muted}}>{new Date(r.created_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}</span>
+                      <span style={{fontSize:11,color:P.muted}}>{new Date(r.created_at as string).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}</span>
                     </div>
                   </div>
                   <div style={{display:"flex",alignItems:"center",gap:8}}>
                     <span style={{background:color===C_OK?P.okBg:color===C_MID?P.midBg:P.warnBg,color,border:`1px solid ${color===C_OK?P.okBorder:color===C_MID?P.midBorder:P.warnBorder}`,borderRadius:999,padding:"4px 12px",fontSize:12,fontWeight:700}}>{st}</span>
                     <span style={{fontSize:24,fontWeight:800,color,minWidth:32,textAlign:"center"}}>{gr}</span>
-                    <button onClick={e=>{e.stopPropagation();onDelete(r.id);}} style={{background:P.warnBg,border:`1px solid ${P.warnBorder}`,borderRadius:6,color:C_WARN,padding:"4px 8px",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>Delete</button>
+                    <button onClick={e=>{e.stopPropagation();onDelete(r.id as string);}} style={{background:P.warnBg,border:`1px solid ${P.warnBorder}`,borderRadius:6,color:C_WARN,padding:"4px 8px",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>Delete</button>
                   </div>
                 </div>
               </div>
@@ -646,8 +703,8 @@ function List({records,onNew,onView,onDelete,onCompare}){
   );
 }
 
-function Compare({records,ids,onBack}){
-  const [a,b]=ids.map(id=>records.find(r=>r.id===id)).filter(Boolean);
+function Compare({records,ids,onBack}: {records: FinancialRecord[]; ids: string[]; onBack: () => void}){
+  const [a,b]=ids.map(id=>records.find(r=>r.id===id)).filter((r): r is FinancialRecord => r != null);
   if(!a||!b) return <div style={{color:P.muted}}>Select 2 records</div>;
   const metrics=Object.entries(METRICS);
   const colorA=C_OK, colorB="#2a6a8a";
@@ -659,7 +716,7 @@ function Compare({records,ids,onBack}){
       </div>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:20}}>
         {[{r:a,c:colorA},{r:b,c:colorB}].map(({r,c})=>(
-          <div key={r.id} style={{background:P.card,border:`2px solid ${c}44`,borderRadius:14,padding:20,textAlign:"center",boxShadow:"0 1px 4px rgba(0,0,0,0.05)"}}>
+          <div key={r.id as string} style={{background:P.card,border:`2px solid ${c}44`,borderRadius:14,padding:20,textAlign:"center",boxShadow:"0 1px 4px rgba(0,0,0,0.05)"}}>
             <Gauge pct={r._score||0} grade={r._grade||"—"}/>
             <p style={{fontSize:18,fontWeight:700,color:P.text,margin:"8px 0 2px"}}>{r.company_name}</p>
             <p style={{fontSize:12,color:P.muted,margin:0}}>{r.industry} · FY{r.fiscal_year}</p>
@@ -678,7 +735,8 @@ function Compare({records,ids,onBack}){
           </thead>
           <tbody>
             {metrics.map(([k,def],i)=>{
-              const va=a[k],vb=b[k];
+              const va=a[k] as number | null | undefined;
+              const vb=b[k] as number | null | undefined;
               if(va==null&&vb==null) return null;
               const aWins=va!=null&&vb!=null&&(def.hib?va>vb:va<vb);
               const bWins=va!=null&&vb!=null&&(def.hib?vb>va:vb<va);
@@ -687,7 +745,7 @@ function Compare({records,ids,onBack}){
                   <td style={{padding:"10px 16px",fontSize:12,color:P.muted}}>{def.label}</td>
                   <td style={{padding:"10px 16px",textAlign:"center",fontSize:13,fontWeight:600,color:aWins?colorA:P.textSub}}>{fmtVal(va,def.unit)}</td>
                   <td style={{padding:"10px 16px",textAlign:"center",fontSize:13,fontWeight:600,color:bWins?colorB:P.textSub}}>{fmtVal(vb,def.unit)}</td>
-                  <td style={{padding:"10px 16px",textAlign:"center",fontSize:11,color:aWins?colorA:bWins?colorB:P.dim}}>{aWins?"✓ "+a.company_name.split(" ")[0]:bWins?"✓ "+b.company_name.split(" ")[0]:"—"}</td>
+                  <td style={{padding:"10px 16px",textAlign:"center",fontSize:11,color:aWins?colorA:bWins?colorB:P.dim}}>{aWins?"✓ "+(a.company_name as string).split(" ")[0]:bWins?"✓ "+(b.company_name as string).split(" ")[0]:"—"}</td>
                 </tr>
               );
             })}
@@ -698,13 +756,13 @@ function Compare({records,ids,onBack}){
   );
 }
 
-function Detail({record, onEdit, onDelete, onBack}){
+function Detail({record, onEdit, onDelete, onBack}: {record: FinancialRecord; onEdit: () => void; onDelete: () => void; onBack: () => void}){
   const [activeTab,setActiveTab]=useState("overview");
   const st=record._status||"Unknown";
   const sc=record._score||0;
   const gr=record._grade||"—";
   const color=st==="Healthy"?C_OK:st==="Moderate"?C_MID:C_WARN;
-  const bench=BENCHMARKS[record.industry||"Technology"]||{};
+  const bench=(BENCHMARKS[record.industry as keyof typeof BENCHMARKS]??{}) as Record<string, number>;
   const tabs=["overview","metrics","analysis","advanced","export"];
 
   return(
@@ -732,10 +790,10 @@ function Detail({record, onEdit, onDelete, onBack}){
           <div style={{flex:1}}>
             <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
               <span style={{background:color===C_OK?P.okBg:color===C_MID?P.midBg:P.warnBg,color,border:`1px solid ${color===C_OK?P.okBorder:color===C_MID?P.midBorder:P.warnBorder}`,borderRadius:999,padding:"5px 14px",fontSize:13,fontWeight:700}}>{st}</span>
-              {(record._strengths||[]).slice(0,2).map(s=>(
+              {(record._strengths||[]).slice(0,2).map((s: ScoreItem)=>(
                 <span key={s.key} style={{background:P.okBg,color:C_OK,border:`1px solid ${P.okBorder}`,borderRadius:999,padding:"5px 12px",fontSize:11,fontWeight:600}}>✓ {s.label}</span>
               ))}
-              {(record._warnings||[]).slice(0,2).map(w=>(
+              {(record._warnings||[]).slice(0,2).map((w: ScoreItem)=>(
                 <span key={w.key} style={{background:P.warnBg,color:C_WARN,border:`1px solid ${P.warnBorder}`,borderRadius:999,padding:"5px 12px",fontSize:11,fontWeight:600}}>⚠ {w.label}</span>
               ))}
             </div>
@@ -764,7 +822,7 @@ function Detail({record, onEdit, onDelete, onBack}){
         <div style={{display:"flex",flexDirection:"column",gap:14}}>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:10}}>
             {Object.entries(METRICS).filter(([k])=>["current_ratio","debt_to_equity","return_on_equity","net_profit_margin","operating_margin","return_on_assets"].includes(k)).map(([k,def])=>(
-              <MCard key={k} k={k} val={record[k]} def={def} bench={bench[k]} compact={false}/>
+              <MCard key={k} k={k} val={record[k] as number | null | undefined} def={def} bench={bench[k]} compact={false}/>
             ))}
           </div>
           <RadarChart m={record} industry={record.industry||"Technology"}/>
@@ -781,7 +839,7 @@ function Detail({record, onEdit, onDelete, onBack}){
                 <p style={{fontSize:11,color:P.midGreen,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.1em",margin:"0 0 10px"}}>{cat}</p>
                 <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:10}}>
                   {catMetrics.map(([k,def])=>(
-                    <MCard key={k} k={k} val={record[k]} def={def} bench={bench[k]} compact={true}/>
+                    <MCard key={k} k={k} val={record[k] as number | null | undefined} def={def} bench={bench[k]} compact={true}/>
                   ))}
                 </div>
               </div>
@@ -794,11 +852,11 @@ function Detail({record, onEdit, onDelete, onBack}){
         <div style={{display:"flex",flexDirection:"column",gap:14}}>
           <AIInsight record={record} industry={record.industry||"Technology"}/>
           <DuPont m={record}/>
-          {record._warnings?.length>0&&(
+          {(record._warnings?.length ?? 0)>0&&(
             <div style={{background:P.card,border:`1px solid ${P.border}`,borderRadius:14,padding:24,boxShadow:"0 1px 4px rgba(0,0,0,0.05)"}}>
               <p style={{fontSize:11,color:C_WARN,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.1em",margin:"0 0 14px"}}>Risk Flags</p>
               <div style={{display:"flex",flexDirection:"column",gap:10}}>
-                {record._warnings.map((w,i)=>(
+                {(record._warnings??[]).map((w: ScoreItem,i: number)=>(
                   <div key={i} style={{background:P.warnBg,border:`1px solid ${P.warnBorder}`,borderRadius:10,padding:"12px 16px"}}>
                     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
                       <div>
@@ -862,21 +920,21 @@ function Detail({record, onEdit, onDelete, onBack}){
 }
 
 export default function App(){
-  const [records,setRecords]=useState(()=>load());
+  const [records,setRecords]=useState<FinancialRecord[]>(()=>load());
   const [view,setView]=useState("list");
-  const [active,setActive]=useState(null);
-  const [compareIds,setCompareIds]=useState([]);
-  const [confirmDel,setConfirmDel]=useState(null);
+  const [active,setActive]=useState<FinancialRecord | null>(null);
+  const [compareIds,setCompareIds]=useState<string[]>([]);
+  const [confirmDel,setConfirmDel]=useState<string | null>(null);
 
-  function persist(r){setRecords(r);save(r);}
-  function handleSave(computed,scoreData){
+  function persist(r: FinancialRecord[]){setRecords(r);save(r);}
+  function handleSave(computed: FinancialRecord, scoreData: ScoreData){
     const full={...computed,_score:scoreData.score,_status:scoreData.status,_grade:scoreData.grade,_warnings:scoreData.warnings,_strengths:scoreData.strengths};
-    const existing=records.find(r=>r.id===full.id);
-    const next=existing?records.map(r=>r.id===full.id?full:r):[full,...records];
+    const existing=records.find((r: FinancialRecord)=>r.id===full.id);
+    const next=existing?records.map((r: FinancialRecord)=>r.id===full.id?full:r):[full,...records];
     persist(next); setActive(full); setView("detail");
   }
-  function handleDelete(id){
-    persist(records.filter(r=>r.id!==id));
+  function handleDelete(id: string){
+    persist(records.filter((r: FinancialRecord)=>r.id!==id));
     setConfirmDel(null); setView("list"); setActive(null);
   }
 
@@ -884,7 +942,7 @@ export default function App(){
     const style=document.createElement("style");
     style.textContent=`@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.4;transform:scale(0.8)}}`;
     document.head.appendChild(style);
-    return()=>document.head.removeChild(style);
+    return ()=>{document.head.removeChild(style);};
   },[]);
 
   return(
@@ -914,9 +972,9 @@ export default function App(){
       </div>
 
       <div style={{maxWidth:860,margin:"0 auto",padding:"28px 20px"}}>
-        {view==="list"    && <List records={records} onNew={()=>{setActive(null);setView("new");}} onView={r=>{setActive(r);setView("detail");}} onDelete={id=>setConfirmDel(id)} onCompare={ids=>{setCompareIds(ids);setView("compare");}}/>}
+        {view==="list"    && <List records={records} onNew={()=>{setActive(null);setView("new");}} onView={(r: FinancialRecord)=>{setActive(r);setView("detail");}} onDelete={(id: string)=>setConfirmDel(id)} onCompare={(ids: string[])=>{setCompareIds(ids);setView("compare");}}/>}
         {view==="new"     && <Form onSave={handleSave} onCancel={()=>setView("list")}/>}
-        {view==="detail"  && active && <Detail record={active} onEdit={()=>setView("edit")} onDelete={()=>setConfirmDel(active.id)} onBack={()=>setView("list")}/>}
+        {view==="detail"  && active && <Detail record={active} onEdit={()=>setView("edit")} onDelete={()=>setConfirmDel(active.id as string)} onBack={()=>setView("list")}/>}
         {view==="edit"    && active && <Form initial={active} onSave={handleSave} onCancel={()=>setView("detail")}/>}
         {view==="compare" && <Compare records={records} ids={compareIds} onBack={()=>setView("list")}/>}
       </div>
